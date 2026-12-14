@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="de-CH">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stangenzuschnitt</title>
+<style>
+:root{color-scheme:light dark;--bg:#e9ecee;--card:#fff;--ink:#1b252d;--mute:#5c6b76;--line:#b9c3ca;--steel:#2f5d7c;--rest:#f2b705}
+@media(prefers-color-scheme:dark){:root{--bg:#141a1f;--card:#1e262d;--ink:#e6ebee;--mute:#99a8b3;--line:#3d4a54;--steel:#3f7ba3}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Segoe UI",Ubuntu,sans-serif}
+main{max-width:1000px;margin:auto;padding:20px}
+h1{margin:0 0 14px;font-size:28px;border-bottom:8px solid var(--steel);padding-bottom:6px}
+h2{font-size:18px;margin:22px 0 8px}
+section{background:var(--card);border:1px solid var(--line);padding:14px;margin-bottom:12px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+label{display:flex;flex-direction:column;font-size:13px;color:var(--mute)}
+input,select,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);padding:6px 9px;border-radius:3px}
+button{cursor:pointer}
+button.main{background:var(--steel);border-color:var(--steel);color:#fff;font-weight:600;padding:8px 18px}
+:focus-visible{outline:3px solid var(--rest);outline-offset:1px}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;padding:3px 6px 3px 0}
+td input{width:100%}
+#msg{color:#d4452f;font-weight:600;min-height:1.4em}
+.sum{display:flex;flex-wrap:wrap;gap:28px}
+.sum b{display:block;font-size:26px;font-variant-numeric:tabular-nums}
+.plan{margin:14px 0;break-inside:avoid}
+.bar{display:flex;height:40px;border:2px solid var(--ink);margin:4px 0;overflow:hidden}
+.p{background:var(--steel);color:#fff;border-right:3px solid var(--ink);display:flex;align-items:center;justify-content:center;font-size:12px;overflow:hidden;white-space:nowrap;flex:none}
+.r{flex:1;background:repeating-linear-gradient(45deg,var(--rest) 0 7px,#fbd968 7px 14px);color:#1b252d;display:flex;align-items:center;justify-content:center;font-size:12px;overflow:hidden;white-space:nowrap}
+.cuts{color:var(--mute);font-size:14px}
+.box{display:inline-block;width:14px;height:14px;border:1.5px solid var(--ink);margin-right:5px;vertical-align:-2px}
+#printhead{display:none}
+@media print{
+ :root{--bg:#fff;--card:#fff;--ink:#000;--mute:#333;--line:#999;--steel:#2f5d7c}
+ *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+ .noprint{display:none!important}
+ main{padding:0;max-width:none}
+ section{border:0;padding:0}
+ #printhead{display:block}
+ @page{margin:12mm}
+}
+</style>
+</head>
+<body>
+<main>
+<h1 id="title">Stangenzuschnitt</h1>
+
+<section class="noprint">
+ <div class="row">
+  <label>Gespeicherte Projekte<select id="list"></select></label>
+  <button id="save">Projekt speichern</button>
+  <button id="new">Neues Projekt</button>
+  <button id="del">Projekt löschen</button>
+ </div>
+</section>
+
+<section class="noprint">
+ <div class="row">
+  <label>Projektname<input id="name"></label>
+  <label>Profil<input id="profile" placeholder="z. B. Rohr 40×40×3"></label>
+  <label>Stangenlänge (mm)<input id="stock" type="number" value="6000" min="1" step="1"></label>
+  <label>Sägeblatt (mm)<input id="kerf" type="number" value="4" min="0" step="0.1"></label>
+  <label>Mindestrest (mm)<input id="rest" type="number" value="100" min="0" step="1"></label>
+ </div>
+ <h2>Stückliste</h2>
+ <table>
+  <thead><tr><th>Bezeichnung (optional)</th><th>Länge (mm)</th><th>Anzahl</th><th></th></tr></thead>
+  <tbody id="rows"></tbody>
+ </table>
+ <p class="row"><button id="add">Zeile hinzufügen</button><button id="calc" class="main">Schnittplan berechnen</button></p>
+ <div id="msg" role="alert"></div>
+</section>
+
+<div id="out"></div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const KEY='zuschnitt-projekte', DRAFT='zuschnitt-entwurf';
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmt=n=>(Math.round(n*10)/10).toString();
+const read=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
+const write=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}};
+
+function addRow(r={}){
+ const tr=document.createElement('tr');
+ tr.innerHTML='<td><input aria-label="Bezeichnung"></td><td><input aria-label="Länge" type="number" min="1"></td><td><input aria-label="Anzahl" type="number" min="1" step="1"></td><td><button aria-label="Zeile entfernen">✕</button></td>';
+ const i=tr.querySelectorAll('input');
+ i[0].value=r.n||''; i[1].value=r.l||''; i[2].value=r.q||'';
+ tr.querySelector('button').onclick=()=>{tr.remove();if(!$('rows').children.length)addRow();changed()};
+ i.forEach(x=>x.onkeydown=e=>{if(e.key==='Enter'){if(tr===$('rows').lastElementChild)addRow();tr.nextElementSibling.querySelector('input').focus()}});
+ $('rows').appendChild(tr);
+}
+const state=()=>({name:$('name').value,profile:$('profile').value,stock:$('stock').value,kerf:$('kerf').value,rest:$('rest').value,
+ rows:[...$('rows').children].map(tr=>{const i=tr.querySelectorAll('input');return{n:i[0].value,l:i[1].value,q:i[2].value}})});
+function load(s){
+ s=s||{};
+ $('name').value=s.name||''; $('profile').value=s.profile||'';
+ $('stock').value=s.stock??6000; $('kerf').value=s.kerf??4; $('rest').value=s.rest??100;
+ $('rows').innerHTML=''; (s.rows&&s.rows.length?s.rows:[{},{},{}]).forEach(addRow);
+ $('out').innerHTML=''; $('msg').textContent=''; setTitle();
+}
+function setTitle(){$('title').textContent=[$('profile').value.trim(),$('name').value.trim()].filter(Boolean).join(' – ')||'Stangenzuschnitt'}
+function changed(){setTitle();write(DRAFT,state());$('out').innerHTML=''}
+document.addEventListener('input',changed);
+
+function fillList(sel=''){
+ const all=read(KEY)||{};
+ $('list').innerHTML='<option value="">– auswählen –</option>'+Object.keys(all).sort().map(n=>`<option>${esc(n)}</option>`).join('');
+ $('list').value=sel;
+}
+$('list').onchange=e=>{const p=(read(KEY)||{})[e.target.value];if(p){load(p);write(DRAFT,p)}};
+$('save').onclick=()=>{
+ const n=$('name').value.trim();
+ if(!n){$('msg').textContent='Bitte zuerst einen Projektnamen eingeben.';return}
+ const all=read(KEY)||{}; all[n]=state();
+ $('msg').textContent=write(KEY,all)?'':'Speichern im Browser ist nicht möglich.';
+ fillList(n);
+};
+$('new').onclick=()=>{load();fillList();write(DRAFT,state())};
+$('del').onclick=()=>{
+ const n=$('list').value;
+ if(!n||!confirm('Projekt «'+n+'» löschen?'))return;
+ const all=read(KEY)||{}; delete all[n]; write(KEY,all); fillList();
+};
+$('add').onclick=()=>addRow();
+
+/* ---- Optimierung: w = Teil + Sägeschnitt, cap = Stange - Mindestrest ---- */
+function solve(w,cnt,cap){
+ const n=w.length, total=w.reduce((a,x,i)=>a+x*cnt[i],0), items=cnt.reduce((a,b)=>a+b,0);
+ const LB=Math.ceil(total/cap);
+
+ // Heuristik 1: immer die am besten gefüllte Stange bilden
+ const greedy=[], c=cnt.slice();
+ while(c.some(x=>x>0)){
+  const seen=new Uint8Array(cap+1), steps=[]; seen[0]=1;
+  for(let i=0;i<n;i++) for(let left=c[i],k=1;left>0;k*=2){
+   const m=Math.min(k,left), s=m*w[i]; left-=m;
+   for(let v=cap;v>=s;v--) if(!seen[v]&&seen[v-s]){seen[v]=1;(steps[v]=steps[v]||{i,m,prev:v-s})}
+  }
+  let v=cap; while(!seen[v])v--;
+  const pat=[];
+  while(v>0){const t=steps[v];for(let j=0;j<t.m;j++)pat.push(t.i);v=t.prev}
+  const need={}; pat.forEach(i=>need[i]=(need[i]||0)+1);
+  const times=Math.min(...Object.keys(need).map(i=>Math.floor(c[i]/need[i])));
+  for(let t=0;t<times;t++)greedy.push(pat.slice());
+  for(const i in need)c[i]-=need[i]*times;
+ }
+ // Heuristik 2: First Fit Decreasing
+ const ffd=[], space=[];
+ for(let i=0;i<n;i++) for(let q=0;q<cnt[i];q++){
+  let b=space.findIndex(s=>s>=w[i]);
+  if(b<0){b=ffd.push([])-1;space.push(cap)}
+  ffd[b].push(i); space[b]-=w[i];
+ }
+ let best=ffd.length<greedy.length?ffd:greedy, proven=best.length===LB;
+
+ // Exakte Suche mit Zeitlimit
+ if(!proven&&items<=400){
+  const left=cnt.slice(), stack=[], end=Date.now()+3000;
+  let ticks=0;
+  const tick=()=>{if(++ticks%2000===0&&Date.now()>end)throw'zeit'};
+  const bin=(rem,waste)=>{
+   tick();
+   if(rem===0){best=stack.map(p=>p.slice());if(best.length===LB)throw'optimal';return}
+   if(stack.length+Math.ceil(rem/cap)>=best.length)return;
+   const f=left.findIndex(x=>x>0), pat=[f]; left[f]--;
+   const fill=(start,sp)=>{
+    tick();
+    for(let i=start;i<n;i++) if(left[i]>0&&w[i]<=sp){left[i]--;pat.push(i);fill(i,sp-w[i]);pat.pop();left[i]++}
+    if(left.some((x,i)=>x>0&&w[i]<=sp))return;
+    if(waste+sp>(best.length-1)*cap-total)return;
+    stack.push(pat.slice()); bin(rem-(cap-sp),waste+sp); stack.pop();
+   };
+   fill(f,cap-w[f]); left[f]++;
+  };
+  try{bin(total,0);proven=true}catch(e){if(e==='optimal')proven=true;else if(e!=='zeit')throw e}
+ }
+ return{bars:best,proven:proven||best.length===LB};
+}
+
+$('calc').onclick=()=>{
+ $('msg').textContent=''; $('out').innerHTML='';
+ const fail=t=>{$('msg').textContent=t};
+ const stock=+$('stock').value, kerf=+$('kerf').value, minRest=+$('rest').value;
+ if(!(stock>0&&stock<=20000&&kerf>=0&&minRest>=0&&stock>minRest))return fail('Bitte Stangenlänge (max. 20000), Sägeblatt und Mindestrest prüfen.');
+ const parts=[];
+ for(const [k,r] of state().rows.entries()){
+  if(!r.l&&!r.q&&!r.n)continue;
+  const l=+r.l, q=+r.q;
+  if(!(l>0)||!Number.isInteger(q)||q<1)return fail(`Zeile ${k+1}: Länge und ganze Anzahl eingeben.`);
+  const max=stock-minRest-kerf;
+  if(l>max)return fail(`Zeile ${k+1}: ${fmt(l)} mm ist zu lang. Maximal möglich sind ${fmt(max)} mm.`);
+  parts.push({n:r.n.trim(),l,q});
+ }
+ if(!parts.length)return fail('Bitte mindestens ein Teil eingeben.');
+ if(parts.reduce((a,p)=>a+p.q,0)>2000)return fail('Maximal 2000 Teile pro Berechnung.');
+
+ // in Zehntelmillimetern rechnen
+ const T=x=>Math.round(x*10);
+ const lengths=[...new Set(parts.map(p=>p.l))].sort((a,b)=>b-a);
+ const cnt=lengths.map(l=>parts.filter(p=>p.l===l).reduce((a,p)=>a+p.q,0));
+ let w=lengths.map(l=>T(l)+T(kerf)), cap=T(stock)-T(minRest);
+ const g=(a,b)=>b?g(b,a%b):a, d=w.reduce(g,cap);
+ const res=solve(w.map(x=>x/d),cnt,cap/d);
+
+ const queue=lengths.map(l=>parts.filter(p=>p.l===l).flatMap(p=>Array(p.q).fill(p.n)));
+ const groups=new Map();
+ for(const bar of res.bars){
+  const items=bar.sort((a,b)=>a-b).map(i=>({l:lengths[i],n:queue[i].shift()}));
+  const key=JSON.stringify(items);
+  const gr=groups.get(key)||{items,q:0}; gr.q++; groups.set(key,gr);
+ }
+ const N=res.bars.length, used=parts.reduce((a,p)=>a+p.l*p.q,0), pieces=parts.reduce((a,p)=>a+p.q,0);
+ const waste=N*stock-used;
+ const m=x=>(x/1000).toFixed(2)+' m';
+
+ const plans=[...groups.values()].sort((a,b)=>b.q-a.q).map((gr,k)=>{
+  const rest=stock-gr.items.reduce((a,x)=>a+x.l+kerf,0);
+  const cuts=new Map();
+  gr.items.forEach(x=>{const key=fmt(x.l)+' mm'+(x.n?' ('+x.n+')':'');cuts.set(key,(cuts.get(key)||0)+1)});
+  return `<div class="plan"><strong>${gr.q} × Muster ${k+1}</strong>
+  <div class="bar">${gr.items.map(x=>`<div class="p" style="width:${x.l/stock*100}%">${fmt(x.l)}</div>`).join('')}<div class="r">Rest ${fmt(rest)}</div></div>
+  <div class="cuts">${[...cuts].map(([t,q])=>q+' × '+esc(t)).join(', ')}. Rest ${fmt(rest)} mm</div>
+  <div>Gesägt: ${gr.q<=40?'<span class="box"></span>'.repeat(gr.q):'____ / '+gr.q}</div></div>`;
+ }).join('');
+
+ $('out').innerHTML=`<section>
+ <div id="printhead">Stange ${fmt(stock)} mm, Sägeblatt ${fmt(kerf)} mm, Mindestrest ${fmt(minRest)} mm, ${new Date().toLocaleDateString('de-CH')}</div>
+ <h2>Gesamtbedarf</h2>
+ <div class="sum">
+  <div><b>${N}</b>Stangen à ${fmt(stock)} mm (${m(N*stock)})</div>
+  <div><b>${pieces}</b>Teile (${m(used)})</div>
+  <div><b>${(waste/(N*stock)*100).toFixed(1)} %</b>nicht in Teilen (${m(waste)}, inkl. Schnitte und Reste)</div>
+ </div>
+ ${res.proven?'':'<p class="noprint">Sehr gute Lösung gefunden. Ob es mit einer Stange weniger ginge, liess sich in der Zeit nicht abschliessend prüfen.</p>'}
+ <table><thead><tr><th>Bezeichnung</th><th>Länge (mm)</th><th>Anzahl</th></tr></thead><tbody>${parts.map(p=>`<tr><td>${esc(p.n||'–')}</td><td>${fmt(p.l)}</td><td>${p.q}</td></tr>`).join('')}</tbody></table>
+ <h2>Schnittplan</h2>${plans}
+ <button class="main noprint" onclick="print()">Drucken / als PDF speichern</button>
+ </section>`;
+};
+
+fillList();
+load(read(DRAFT));
+</script>
+</body>
+</html>
