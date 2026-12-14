@@ -55,6 +55,10 @@ td input{width:100%}
   <button id="save">Projekt speichern</button>
   <button id="new">Neues Projekt</button>
   <button id="del">Projekt löschen</button>
+  <button id="exp">Projekt exportieren</button>
+  <button id="expall">Alle exportieren</button>
+  <button id="imp">Importieren</button>
+  <input id="file" type="file" accept=".json,application/json" hidden>
  </div>
 </section>
 
@@ -127,6 +131,44 @@ $('del').onclick=()=>{
  const all=read(KEY)||{}; delete all[n]; write(KEY,all); fillList();
 };
 $('add').onclick=()=>addRow();
+
+/* ---- Export / Import ---- */
+function download(file,projects){
+ const a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob([JSON.stringify({type:'zuschnitt',projects},null,1)],{type:'application/json'}));
+ a.download=file.replace(/[\\/:*?"<>|]/g,'_')+'.json';
+ document.body.appendChild(a); a.click(); a.remove();
+ setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+$('exp').onclick=()=>{
+ const n=$('name').value.trim();
+ if(!n){$('msg').textContent='Bitte zuerst einen Projektnamen eingeben.';return}
+ download(n,{[n]:state()});
+};
+$('expall').onclick=()=>{
+ const all=read(KEY)||{};
+ if(!Object.keys(all).length){$('msg').textContent='Es sind noch keine Projekte gespeichert.';return}
+ download('zuschnitt-alle-projekte-'+new Date().toLocaleDateString('de-CH'),all);
+};
+$('imp').onclick=()=>$('file').click();
+$('file').onchange=async e=>{
+ const f=e.target.files[0]; e.target.value='';
+ if(!f)return;
+ let list;
+ try{
+  const data=JSON.parse(await f.text());
+  if(data.type!=='zuschnitt')throw 0;
+  list=Object.entries(data.projects).filter(([n,p])=>n&&p&&Array.isArray(p.rows));
+  if(!list.length)throw 0;
+ }catch(err){$('msg').textContent='Diese Datei ist kein Export aus diesem Tool.';return}
+ const all=read(KEY)||{};
+ const double=list.filter(([n])=>Object.hasOwn(all,n)).map(([n])=>n);
+ if(double.length&&!confirm('Vorhandene Projekte überschreiben?\n'+double.join(', ')))return;
+ list.forEach(([n,p])=>all[n]=p);
+ const ok=write(KEY,all), [n,p]=list[0];
+ load(p); write(DRAFT,p); fillList(n);
+ $('msg').textContent=ok?'':'Speichern im Browser ist nicht möglich.';
+};
 
 /* ---- Optimierung: w = Teil + Sägeschnitt, cap = Stange - Mindestrest ---- */
 function solve(w,cnt,cap){
