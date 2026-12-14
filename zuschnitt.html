@@ -11,6 +11,8 @@
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Segoe UI",Ubuntu,sans-serif}
 main{max-width:1000px;margin:auto;padding:20px}
 h1{margin:0 0 14px;font-size:28px;border-bottom:8px solid var(--steel);padding-bottom:6px}
+h1{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 20px}
+.proj{margin-left:auto;text-align:right}
 h2{font-size:18px;margin:22px 0 8px}
 section{background:var(--card);border:1px solid var(--line);padding:14px;margin-bottom:12px}
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
@@ -101,7 +103,7 @@ function load(s){
  $('rows').innerHTML=''; (s.rows&&s.rows.length?s.rows:[{},{},{}]).forEach(addRow);
  $('out').innerHTML=''; $('msg').textContent=''; setTitle();
 }
-function setTitle(){$('title').textContent=[$('profile').value.trim(),$('name').value.trim()].filter(Boolean).join(' – ')||'Stangenzuschnitt'}
+function setTitle(){const p=$('profile').value.trim(),n=$('name').value.trim();$('title').innerHTML=p||n?`<span>${esc(p)}</span><span class="proj">${esc(n)}</span>`:'Stangenzuschnitt'}
 function changed(){setTitle();write(DRAFT,state());$('out').innerHTML=''}
 document.addEventListener('input',changed);
 
@@ -221,7 +223,7 @@ $('calc').onclick=()=>{
   const cuts=new Map();
   gr.items.forEach(x=>{const key=fmt(x.l)+' mm'+(x.n?' ('+x.n+')':'');cuts.set(key,(cuts.get(key)||0)+1)});
   return `<div class="plan"><strong>${gr.q} × Muster ${k+1}</strong>
-  <div class="bar">${gr.items.map(x=>`<div class="p" style="width:${x.l/stock*100}%">${fmt(x.l)}</div>`).join('')}<div class="r">Rest ${fmt(rest)}</div></div>
+  <div class="bar">${gr.items.map(x=>`<div class="p" style="width:${x.l/stock*100}%">${fmt(x.l)}</div>`).join('')}<div class="r">${rest/stock<0.07?'':'Rest '+fmt(rest)}</div></div>
   <div class="cuts">${[...cuts].map(([t,q])=>q+' × '+esc(t)).join(', ')}. Rest ${fmt(rest)} mm</div>
   <div>Gesägt: ${gr.q<=40?'<span class="box"></span>'.repeat(gr.q):'____ / '+gr.q}</div></div>`;
  }).join('');
