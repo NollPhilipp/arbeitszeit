@@ -13,6 +13,7 @@ main{max-width:1000px;margin:auto;padding:20px}
 h1{margin:0 0 14px;font-size:28px;border-bottom:8px solid var(--steel);padding-bottom:6px}
 h1{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 20px}
 .proj{margin-left:auto;text-align:right}
+#dirty:not(:empty){align-self:center;background:var(--rest);color:#1b252d;font-weight:600;font-size:13px;padding:3px 9px;border-radius:3px}
 h2{font-size:18px;margin:22px 0 8px}
 section{background:var(--card);border:1px solid var(--line);padding:14px;margin-bottom:12px}
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
@@ -53,6 +54,7 @@ td input{width:100%}
  <div class="row">
   <label>Gespeicherte Projekte<select id="list"></select></label>
   <button id="save">Projekt speichern</button>
+  <span id="dirty" role="status"></span>
   <button id="new">Neues Projekt</button>
   <button id="del">Projekt löschen</button>
   <button id="exp">Projekt exportieren</button>
@@ -66,9 +68,9 @@ td input{width:100%}
  <div class="row">
   <label>Projektname<input id="name"></label>
   <label>Profil<input id="profile" placeholder="z. B. Rohr 40×40×3"></label>
-  <label>Stangenlänge (mm)<input id="stock" type="number" value="6000" min="1" step="1"></label>
-  <label>Sägeblatt (mm)<input id="kerf" type="number" value="4" min="0" step="0.1"></label>
-  <label>Mindestrest (mm)<input id="rest" type="number" value="100" min="0" step="1"></label>
+  <label>Stangenlänge (mm)<input id="stock" class="mm" inputmode="numeric" value="6’000"></label>
+  <label>Sägeblatt (mm)<input id="kerf" class="mm" inputmode="decimal" value="4"></label>
+  <label>Mindestrest (mm)<input id="rest" class="mm" inputmode="numeric" value="100"></label>
  </div>
  <h2>Stückliste</h2>
  <table>
@@ -85,50 +87,73 @@ td input{width:100%}
 const $=id=>document.getElementById(id);
 const KEY='zuschnitt-projekte', DRAFT='zuschnitt-entwurf';
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const fmt=n=>(Math.round(n*10)/10).toString();
+const fmt=n=>(Math.round(n*10)/10).toString().replace(/\B(?=(\d{3})+(?!\d))/g,'’');
+const num=v=>String(v??'').replace(/[’'\s]/g,'').replace(',','.');
+const nice=v=>{const x=num(v);return x!==''&&isFinite(x)?fmt(+x):String(v??'')};
 const read=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
 const write=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}};
 
 function addRow(r={}){
  const tr=document.createElement('tr');
- tr.innerHTML='<td><input aria-label="Bezeichnung"></td><td><input aria-label="Länge" type="number" min="1"></td><td><input aria-label="Anzahl" type="number" min="1" step="1"></td><td><button aria-label="Zeile entfernen">✕</button></td>';
+ tr.innerHTML='<td><input aria-label="Bezeichnung"></td><td><input aria-label="Länge" class="mm" inputmode="numeric"></td><td><input aria-label="Anzahl" inputmode="numeric"></td><td><button aria-label="Zeile entfernen">✕</button></td>';
  const i=tr.querySelectorAll('input');
- i[0].value=r.n||''; i[1].value=r.l||''; i[2].value=r.q||'';
+ i[0].value=r.n||''; i[1].value=nice(r.l||''); i[2].value=r.q||'';
  tr.querySelector('button').onclick=()=>{tr.remove();if(!$('rows').children.length)addRow();changed()};
  i.forEach(x=>x.onkeydown=e=>{if(e.key==='Enter'){if(tr===$('rows').lastElementChild)addRow();tr.nextElementSibling.querySelector('input').focus()}});
  $('rows').appendChild(tr);
 }
-const state=()=>({name:$('name').value,profile:$('profile').value,stock:$('stock').value,kerf:$('kerf').value,rest:$('rest').value,
- rows:[...$('rows').children].map(tr=>{const i=tr.querySelectorAll('input');return{n:i[0].value,l:i[1].value,q:i[2].value}})});
+const state=()=>({name:$('name').value,profile:$('profile').value,stock:num($('stock').value),kerf:num($('kerf').value),rest:num($('rest').value),
+ rows:[...$('rows').children].map(tr=>{const i=tr.querySelectorAll('input');return{n:i[0].value,l:num(i[1].value),q:num(i[2].value)}})});
 function load(s){
  s=s||{};
+ current=s.origin??(s.name||'').trim();
  $('name').value=s.name||''; $('profile').value=s.profile||'';
- $('stock').value=s.stock??6000; $('kerf').value=s.kerf??4; $('rest').value=s.rest??100;
+ $('stock').value=nice(s.stock??6000); $('kerf').value=nice(s.kerf??4); $('rest').value=nice(s.rest??100);
  $('rows').innerHTML=''; (s.rows&&s.rows.length?s.rows:[{},{},{}]).forEach(addRow);
  $('out').innerHTML=''; $('msg').textContent=''; setTitle();
 }
-function setTitle(){const p=$('profile').value.trim(),n=$('name').value.trim();$('title').innerHTML=p||n?`<span>${esc(p)}</span><span class="proj">${esc(n)}</span>`:'Stangenzuschnitt'}
-function changed(){setTitle();write(DRAFT,state());$('out').innerHTML=''}
-document.addEventListener('input',changed);
+let current='';
+const draft=()=>write(DRAFT,{...state(),origin:current});
+function setTitle(){$('dirty').textContent=unsaved()?'● nicht gespeichert':'';const p=$('profile').value.trim(),n=$('name').value.trim();$('title').innerHTML=p||n?`<span>${esc(p)}</span><span class="proj">${esc(n)}</span>`:'Stangenzuschnitt'}
+function changed(){setTitle();draft();$('out').innerHTML=''}
+document.addEventListener('input',e=>{if(e.target.id!=='list'&&e.target.id!=='file')changed()});
+document.addEventListener('focusout',e=>{if(e.target.classList.contains('mm'))e.target.value=nice(e.target.value)});
+
+/* ---- Schutz vor Datenverlust ---- */
+const norm=s=>JSON.stringify([s.name.trim(),s.profile,+num(s.stock),+num(s.kerf),+num(s.rest),
+ s.rows.filter(r=>r.n||r.l||r.q).map(r=>[r.n,num(r.l),num(r.q)])]);
+function unsaved(){
+ const s=state(), p=(read(KEY)||{})[s.name.trim()];
+ if(!s.name&&!s.profile&&!s.rows.some(r=>r.n||r.l||r.q))return false;
+ return !p||norm(p)!==norm(s);
+}
+const discard=()=>!unsaved()||confirm('Achtung: Das aktuelle Projekt hat nicht gespeicherte Änderungen. Diese gehen verloren.\n\nTrotzdem fortfahren?');
 
 function fillList(sel=''){
  const all=read(KEY)||{};
  $('list').innerHTML='<option value="">– auswählen –</option>'+Object.keys(all).sort().map(n=>`<option>${esc(n)}</option>`).join('');
  $('list').value=sel;
 }
-$('list').onchange=e=>{const p=(read(KEY)||{})[e.target.value];if(p){load(p);write(DRAFT,p)}};
+$('list').onchange=e=>{const p=(read(KEY)||{})[e.target.value];if(p){if(!discard()){e.target.value='';return}load(p);draft()}};
 $('save').onclick=()=>{
  const n=$('name').value.trim();
  if(!n){$('msg').textContent='Bitte zuerst einen Projektnamen eingeben.';return}
- const all=read(KEY)||{}; all[n]=state();
+ const all=read(KEY)||{};
+ if(n!==current&&Object.hasOwn(all,n)&&!confirm('Es gibt bereits ein gespeichertes Projekt «'+n+'». Überschreiben?'))return;
+ all[n]=state();
  $('msg').textContent=write(KEY,all)?'':'Speichern im Browser ist nicht möglich.';
- fillList(n);
+ current=n; draft(); setTitle(); fillList(n);
 };
-$('new').onclick=()=>{load();fillList();write(DRAFT,state())};
+$('new').onclick=()=>{
+ if(unsaved()){if(!discard())return}
+ else if(!confirm('Neues Projekt beginnen? Die Eingabefelder werden geleert.'))return;
+ load();fillList();draft()};
 $('del').onclick=()=>{
  const n=$('list').value;
- if(!n||!confirm('Projekt «'+n+'» löschen?'))return;
- const all=read(KEY)||{}; delete all[n]; write(KEY,all); fillList();
+ if(!n){$('msg').textContent='Bitte zuerst oben ein gespeichertes Projekt auswählen.';return}
+ if(!confirm('Projekt «'+n+'» löschen?'))return;
+ if(!confirm('Wirklich sicher? «'+n+'» wird endgültig gelöscht und kann nicht wiederhergestellt werden.'))return;
+ const all=read(KEY)||{}; delete all[n]; write(KEY,all); if(n===current)current=''; draft(); setTitle(); fillList();
 };
 $('add').onclick=()=>addRow();
 
@@ -164,9 +189,10 @@ $('file').onchange=async e=>{
  const all=read(KEY)||{};
  const double=list.filter(([n])=>Object.hasOwn(all,n)).map(([n])=>n);
  if(double.length&&!confirm('Vorhandene Projekte überschreiben?\n'+double.join(', ')))return;
+ if(!discard())return;
  list.forEach(([n,p])=>all[n]=p);
  const ok=write(KEY,all), [n,p]=list[0];
- load(p); write(DRAFT,p); fillList(n);
+ load(p); draft(); fillList(n);
  $('msg').textContent=ok?'':'Speichern im Browser ist nicht möglich.';
 };
 
@@ -227,7 +253,7 @@ function solve(w,cnt,cap){
 $('calc').onclick=()=>{
  $('msg').textContent=''; $('out').innerHTML='';
  const fail=t=>{$('msg').textContent=t};
- const stock=+$('stock').value, kerf=+$('kerf').value, minRest=+$('rest').value;
+ const cur=state(), stock=+cur.stock, kerf=+cur.kerf, minRest=+cur.rest;
  if(!(stock>0&&stock<=20000&&kerf>=0&&minRest>=0&&stock>minRest))return fail('Bitte Stangenlänge (max. 20000), Sägeblatt und Mindestrest prüfen.');
  const parts=[];
  for(const [k,r] of state().rows.entries()){
